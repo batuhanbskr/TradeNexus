@@ -1,0 +1,124 @@
+version: '3.8'
+
+services:
+  # 1. VERİTABANI
+  postgres:
+    image: postgres:15-alpine
+    container_name: tradenexus-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 123
+      POSTGRES_DB: TradeNexusDb
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata_new:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d TradeNexusDb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - tradenexus-network
+
+  # 2. MESAJ KUYRUĞU
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: tradenexus-rabbitmq
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - tradenexus-network
+      
+  redis:
+    image: redis:alpine
+    container_name: tradenexus-redis
+    restart: always
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - tradenexus-network
+  # 3. API PROJESİ
+  api:
+    build:
+      context: .
+      dockerfile: TradeNexus/Dockerfile
+    container_name: tradenexus-api
+    restart: unless-stopped
+    ports:
+      - "5001:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:8080
+      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=TradeNexusDb;Username=postgres;Password=123;Timeout=30;Command Timeout=30;
+      - MassTransit__RabbitMq__Host=rabbitmq
+      - JwtSettings__Secret=BuCokGizliVeUzunBirAnahtarCumlesiOlmalidir_EnAz64Karakter_2026_TradeNexus_Guvenli_Giris_Anahtari_SuperStrongKey!
+      - JwtSettings__Issuer=TradeNexus
+      - JwtSettings__Audience=TradeNexusUsers
+      - JwtSettings__ExpiryInMinutes=60
+      - ConnectionStrings__Redis=redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - tradenexus-network
+
+  # 4. WORKER PROJESİ
+  worker:
+    build:
+      context: .
+      dockerfile: TradeNexus.NotificationService/Dockerfile
+    container_name: tradenexus-worker
+    restart: unless-stopped
+    environment:
+      - DOTNET_ENVIRONMENT=Development
+      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=TradeNexusDb;Username=postgres;Password=123;Timeout=30;Command Timeout=30;
+      - MassTransit__RabbitMq__Host=rabbitmq
+      - EmailSettings__Mail=batuhanbskr@gmail.com
+      - EmailSettings__Password=zkpqhimogwrstwkm
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - tradenexus-network
+  seq:
+    image: datalust/seq:latest
+    container_name: tradenexus-seq
+    restart: always
+    environment:
+      - ACCEPT_EULA=Y
+      - SEQ_FIRSTRUN_NOAUTHENTICATION=true
+    ports:
+      - "5341:80"
+volumes:
+  pgdata_new:
+    driver: local
+
+networks:
+  tradenexus-network:
+    driver: bridge

@@ -1,0 +1,6 @@
+@TradeNexus_HostAddress = http://localhost:5177
+
+GET {{TradeNexus_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
